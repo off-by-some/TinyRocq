@@ -5,13 +5,12 @@ directory is mounted at the same absolute path inside the container, so normal
 relative paths, absolute project paths, `-Q`, and `-R` arguments continue to
 work. Generated `.vo`, `.glob`, and auxiliary files are owned by the host user.
 
-The image also includes:
-
-- Mathematical Components, including Analysis and finmap
-- Coquelicot and Flocq
-- Equations
-- stdpp and ExtLib
-- QuickChick
+The image also includes a broad set of Coq libraries and proof automation
+(Mathematical Components and friends, Coquelicot, Flocq, Equations, stdpp,
+ExtLib, QuickChick, hammer-tactics, interval, and more) - see `Dockerfile`
+for the exact opam package list, or `dist/*/README.txt` inside a portable
+export (below) for the live list with versions, generated from the opam
+switch itself rather than hand-maintained here.
 
 ## Usage
 
@@ -69,29 +68,37 @@ This produces:
 
 ```
 dist/
-├── coq-8.20.1-linux-x86_64.tar.gz
-└── coq-8.20.1-linux-x86_64.tar.gz.sha256
+├── coq-8.20.1-linux-x86_64.tar.zst
+└── coq-8.20.1-linux-x86_64.tar.zst.sha256
 ```
 
 On another Linux x86_64 machine, with no Docker, opam, sudo, installation
 step, or network access:
 
 ```sh
-tar -xzf coq-8.20.1-linux-x86_64.tar.gz
+zstd -dc coq-8.20.1-linux-x86_64.tar.zst | tar -xf -
 cd coq-8.20.1-linux-x86_64
 
 ./coq --version
 ./coq /path/to/proof.v
+
+./coqtop            # interactive REPL
 ```
 
-The directory is relocatable - move or copy it anywhere and `./coq` keeps
+(A `zstd`/`unzstd` binary - or a `tar` built with zstd support, letting you
+use `tar --zstd -xf ...` instead - needs to be on the target's `PATH` to
+extract it; everything *inside* the archive is still fully self-contained.)
+
+The directory is relocatable - move or copy it anywhere and `./coq`/`./coqtop` keep
 working. It bundles the OCaml toolchain, findlib, Coq, and every library
 listed above (QuickChick included).
 
 Two caveats, both inherent to what's bundled rather than to this packaging:
 
-- The target needs a glibc-based Linux roughly as recent as Debian 12
-  (glibc >= 2.36), matching the toolchain image.
+- The target needs glibc at least as new as whatever version the bundle's
+  binaries actually require - derived at packaging time from their
+  versioned symbols, not assumed, and stated precisely in the bundle's own
+  `README.txt`.
 - QuickChick's extraction-and-run feature compiles and executes generated
   OCaml/C code at proof-check time, so it additionally needs a C toolchain
   (`cc`/`gcc`, `ld`, `as`) on the target's `PATH`. This matches a documented
@@ -102,7 +109,7 @@ running tactics from dynamically loaded plugins, QuickChick, Extraction,
 and a multi-file project - run:
 
 ```sh
-./scripts/test-portable.sh dist/coq-8.20.1-linux-x86_64.tar.gz
+./scripts/test-portable.sh dist/coq-8.20.1-linux-x86_64.tar.zst
 ```
 
 It only ever execs the bundle's own `./coq` (no opam, no Docker), so it

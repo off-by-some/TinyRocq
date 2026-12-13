@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 #
-# Portable coqc launcher. Runs entirely from this bundle: no Docker, opam,
-# sudo, or network access required. Relocatable - this directory can be
-# moved or copied anywhere on a compatible Linux x86_64 machine.
+# Portable launcher for __COQ_PORTABLE_BIN__. Runs entirely from this
+# bundle: no Docker, opam, sudo, or network access required. Relocatable -
+# this directory can be moved or copied anywhere on a compatible Linux
+# x86_64 machine. Packaged as both ./coq (-> coqc) and ./coqtop from this
+# same template.
 
 set -Eeuo pipefail
 
@@ -37,4 +39,4 @@ export LD_LIBRARY_PATH="$ROOT/runtime/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 # QuickChick's extraction-and-run feature.
 export LIBRARY_PATH="$ROOT/runtime/lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
 
-exec "$ROOT/bin/coqc" "$@"
+exec "$ROOT/bin/__COQ_PORTABLE_BIN__" "$@"

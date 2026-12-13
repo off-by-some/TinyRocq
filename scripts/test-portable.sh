@@ -3,8 +3,10 @@
 # Exercises a portable bundle (from `build --portable`) against the fixtures
 # under tests/portable/fixtures: importing every bundled library, running
 # tactics from dynamically loaded plugins, QuickChick, Extraction, and a
-# multi-file project. Takes the bundle as a directory or a .tar.gz; with no
+# multi-file project. Takes the bundle as a directory or a .tar.zst; with no
 # argument, uses the single tarball under dist/ if there is exactly one.
+# Extracting a .tar.zst needs `zstd` on this machine's PATH (the bundle
+# itself needs no such thing once extracted).
 #
 # Deliberately only ever execs the bundle's own ./coq - no opam, no Docker -
 # so this verifies the same thing a user on a bare target machine would get.
@@ -17,9 +19,9 @@ readonly fixtures_dir="$repo_dir/tests/portable/fixtures"
 
 input="${1:-}"
 if [[ -z "$input" ]]; then
-    mapfile -t candidates < <(find "$repo_dir/dist" -maxdepth 1 -name '*.tar.gz' 2>/dev/null)
+    mapfile -t candidates < <(find "$repo_dir/dist" -maxdepth 1 -name '*.tar.zst' 2>/dev/null)
     if [[ ${#candidates[@]} -ne 1 ]]; then
-        printf 'usage: %s <bundle-dir-or-tarball.tar.gz>\n' "$0" >&2
+        printf 'usage: %s <bundle-dir-or-tarball.tar.zst>\n' "$0" >&2
         printf '(no single tarball found under dist/ to default to)\n' >&2
         exit 64
     fi
@@ -34,8 +36,12 @@ trap cleanup EXIT
 if [[ -d "$input" ]]; then
     bundle="$input"
 elif [[ -f "$input" ]]; then
+    if ! command -v zstd >/dev/null 2>&1; then
+        printf '%s: extracting a .tar.zst needs zstd on PATH\n' "$0" >&2
+        exit 127
+    fi
     extracted="$(mktemp -d)"
-    tar -xzf "$input" -C "$extracted"
+    zstd -dc "$input" | tar -xf - -C "$extracted"
     mapfile -t top < <(find "$extracted" -mindepth 1 -maxdepth 1)
     if [[ ${#top[@]} -ne 1 ]]; then
         printf '%s: expected exactly one top-level directory in the tarball\n' "$input" >&2
@@ -83,7 +89,12 @@ skip_test() {
 cp "$fixtures_dir"/*.v "$work/"
 
 printf '=== importing each bundled library ===\n\n'
-for lib in mathcomp_ssreflect mathcomp_analysis mathcomp_finmap coquelicot flocq equations stdpp extlib; do
+for lib in \
+    mathcomp_ssreflect mathcomp_analysis mathcomp_finmap \
+    mathcomp_algebra_tactics mathcomp_zify mathcomp_multinomials mathcomp_word \
+    coquelicot flocq equations stdpp extlib \
+    bignums hierarchy_builder simple_io elpi aac_tactics itauto hammer interval \
+; do
     run "library: $lib" "lib_$lib.v"
 done
 
@@ -109,6 +120,21 @@ if "$coq" -Q "$work" Proj "$work/multifile_a.v" > "$work/multifile.log" 2>&1 \
 else
     printf 'FAIL: multi-file project\n'
     tail -n 20 "$work/multifile.log" | sed 's/^/    /'
+    printf '\n'
+    fail=$((fail + 1))
+fi
+
+printf '=== coqtop (interactive REPL) ===\n\n'
+printf -- '--- coqtop batch input ---\n'
+coqtop="$bundle/coqtop"
+if [[ -x "$coqtop" ]] \
+    && printf 'Check 1 + 1.\nQuit.\n' | "$coqtop" > "$work/coqtop.log" 2>&1 \
+    && grep -q ': nat' "$work/coqtop.log"; then
+    printf 'PASS: coqtop batch input\n\n'
+    pass=$((pass + 1))
+else
+    printf 'FAIL: coqtop batch input\n'
+    tail -n 20 "$work/coqtop.log" 2>/dev/null | sed 's/^/    /'
     printf '\n'
     fail=$((fail + 1))
 fi

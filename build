@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+#
+# Resolves and, if needed, builds the Docker image that `coq` runs. Can be
+# run standalone to pre-build the image ahead of time.
+#
+# On success, prints the resolved image tag on stdout; everything else goes
+# to stderr.
+
+set -Eeuo pipefail
+
+readonly script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+
+if ! command -v docker >/dev/null 2>&1; then
+    printf 'coq: Docker is required but was not found in PATH.\n' >&2
+    exit 127
+fi
+
+if ! docker info >/dev/null 2>&1; then
+    printf 'coq: Docker is installed, but its daemon is not available.\n' >&2
+    exit 125
+fi
+
+hash_file() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | awk '{print $1}'
+    else
+        printf 'coq: sha256sum or shasum is required to identify the image.\n' >&2
+        exit 127
+    fi
+}
+
+if [[ -n "${COQ_DOCKER_IMAGE:-}" ]]; then
+    image="$COQ_DOCKER_IMAGE"
+    use_local_dockerfile=false
+else
+    dockerfile_hash="$(hash_file "$script_dir/Dockerfile")"
+    image="coq-toolchain:8.20.1-${dockerfile_hash:0:12}"
+    use_local_dockerfile=true
+fi
+
+build_mode="${COQ_DOCKER_BUILD:-auto}"
+case "$build_mode" in
+    auto)
+        if [[ "$use_local_dockerfile" == true ]] \
+            && ! docker image inspect "$image" >/dev/null 2>&1; then
+            printf 'coq: building Docker image %s (first run only) ...\n' "$image" >&2
+            docker build --tag "$image" "$script_dir"
+        fi
+        ;;
+    always)
+        if [[ "$use_local_dockerfile" != true ]]; then
+            printf 'coq: COQ_DOCKER_BUILD=always cannot be combined with COQ_DOCKER_IMAGE.\n' >&2
+            exit 64
+        fi
+        printf 'coq: rebuilding Docker image %s ...\n' "$image" >&2
+        docker build --pull --tag "$image" "$script_dir"
+        ;;
+    never)
+        ;;
+    *)
+        printf 'coq: COQ_DOCKER_BUILD must be auto, always, or never (got %s).\n' "$build_mode" >&2
+        exit 64
+        ;;
+esac
+
+printf '%s\n' "$image"

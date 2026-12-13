@@ -20,7 +20,28 @@ rm -rf "$stage"
 mkdir -p "$stage"
 
 printf 'coq: staging %s from %s ...\n' "$bundle_name" "$prefix" >&2
-rsync -a --exclude='.opam-switch' "$prefix"/ "$stage"/
+rsync -a \
+    --exclude='.opam-switch' \
+    --exclude='*.cmt' \
+    --exclude='*.cmti' \
+    --exclude='*.glob' \
+    --exclude='/bin/*.byte' \
+    --exclude='/bin/dune' \
+    --exclude='/bin/ocamldebug' \
+    --exclude='/bin/ocaml' \
+    --exclude='/bin/sertop' \
+    --exclude='/bin/sertok' \
+    --exclude='/bin/sername' \
+    --exclude='/bin/sercomp' \
+    --exclude='/bin/coqidetop.opt' \
+    --exclude='/bin/coqidetop.byte' \
+    --exclude='/lib/coq-serapi' \
+    --exclude='/lib/coqide-server' \
+    --exclude='/lib/ppx_import/ppx.exe' \
+    --exclude='/lib/ppxlib/metaquot/ppx.exe' \
+    --exclude='/lib/elpi/trace/ppx/ppx.exe' \
+    --exclude='/lib/ppx_deriving/ppx_deriving' \
+    "$prefix"/ "$stage"/
 
 printf 'coq: stripping debug symbols ...\n' >&2
 find "$stage" -type f -print0 \
@@ -96,6 +117,13 @@ Everything else needed to run coqc - the OCaml toolchain, findlib, Coq
 itself, and every library baked into this image (Mathematical Components,
 Coquelicot, Flocq, Equations, stdpp, ExtLib, QuickChick) - is bundled under
 bin/, lib/, and share/.
+
+Trimmed from this bundle to save space, since this wrapper only runs coqc
+(not an IDE): the coq-serapi and coqide/coqidetop protocol servers used by
+some editor integrations, bytecode (.byte) duplicates of tools whose native
+.opt build is used instead, and build-only tooling (dune, ocamldebug, the
+interactive toplevel, .cmt/.cmti type-annotation files, ppx preprocessors)
+that isn't needed to run already-compiled proofs and libraries.
 EOF
 
 printf 'coq: packing tarball ...\n' >&2

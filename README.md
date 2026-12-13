@@ -55,3 +55,44 @@ writable from the container; `/tmp` is ephemeral.
 
 For multi-file projects, use the wrapper anywhere a build command expects
 `coqc`, for example `COQC="$PWD/coq" make`.
+
+## Portable (no-Docker) export
+
+`./build --portable` exports the opam switch baked into the image as a
+self-contained, offline tarball:
+
+```sh
+./build --portable
+```
+
+This produces:
+
+```
+dist/
+├── coq-8.20.1-linux-x86_64.tar.gz
+└── coq-8.20.1-linux-x86_64.tar.gz.sha256
+```
+
+On another Linux x86_64 machine, with no Docker, opam, sudo, installation
+step, or network access:
+
+```sh
+tar -xzf coq-8.20.1-linux-x86_64.tar.gz
+cd coq-8.20.1-linux-x86_64
+
+./coq --version
+./coq /path/to/proof.v
+```
+
+The directory is relocatable - move or copy it anywhere and `./coq` keeps
+working. It bundles the OCaml toolchain, findlib, Coq, and every library
+listed above (QuickChick included).
+
+Two caveats, both inherent to what's bundled rather than to this packaging:
+
+- The target needs a glibc-based Linux roughly as recent as Debian 12
+  (glibc >= 2.36), matching the toolchain image.
+- QuickChick's extraction-and-run feature compiles and executes generated
+  OCaml/C code at proof-check time, so it additionally needs a C toolchain
+  (`cc`/`gcc`, `ld`, `as`) on the target's `PATH`. This matches a documented
+  limitation of upstream Coq Platform's own prebuilt binaries.

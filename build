@@ -5,10 +5,25 @@
 #
 # On success, prints the resolved image tag on stdout; everything else goes
 # to stderr.
+#
+# --portable additionally exports the image's opam switch as a relocatable,
+# offline tarball under dist/ - see README.md.
 
 set -Eeuo pipefail
 
 readonly script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+readonly coq_version="8.20.1"
+
+portable=false
+for arg in "$@"; do
+    case "$arg" in
+        --portable) portable=true ;;
+        *)
+            printf 'coq: build: unknown argument %s\n' "$arg" >&2
+            exit 64
+            ;;
+    esac
+done
 
 if ! command -v docker >/dev/null 2>&1; then
     printf 'coq: Docker is required but was not found in PATH.\n' >&2
@@ -36,7 +51,7 @@ if [[ -n "${COQ_DOCKER_IMAGE:-}" ]]; then
     use_local_dockerfile=false
 else
     dockerfile_hash="$(hash_file "$script_dir/Dockerfile")"
-    image="coq-toolchain:8.20.1-${dockerfile_hash:0:12}"
+    image="coq-toolchain:${coq_version}-${dockerfile_hash:0:12}"
     use_local_dockerfile=true
 fi
 
@@ -64,5 +79,23 @@ case "$build_mode" in
         exit 64
         ;;
 esac
+
+if [[ "$portable" == true ]]; then
+    out_dir="$script_dir/dist"
+    mkdir -p "$out_dir"
+    printf 'coq: exporting portable bundle from %s (this can take a few minutes) ...\n' "$image" >&2
+    docker run \
+        --rm \
+        --init \
+        --user "$(id -u):$(id -g)" \
+        --env HOME=/tmp \
+        --tmpfs /tmp:rw,exec,nosuid,size=1g \
+        --volume "$out_dir:/out:rw" \
+        --volume "$script_dir/scripts/package-portable.sh:/opt/package-portable.sh:ro" \
+        --volume "$script_dir/scripts/portable-launcher.sh:/opt/portable-launcher.sh:ro" \
+        --entrypoint bash \
+        "$image" /opt/package-portable.sh "$coq_version" /out /opt/portable-launcher.sh
+    exit 0
+fi
 
 printf '%s\n' "$image"

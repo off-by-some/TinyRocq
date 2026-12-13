@@ -41,7 +41,21 @@ rsync -a \
     --exclude='/lib/ppxlib/metaquot/ppx.exe' \
     --exclude='/lib/elpi/trace/ppx/ppx.exe' \
     --exclude='/lib/ppx_deriving/ppx_deriving' \
+    --exclude='/lib/ocaml/compiler-libs' \
+    --exclude='/lib/ocaml/ocamldoc' \
+    --exclude='/lib/ocaml/expunge' \
+    --exclude='/bin/ocamlcmt' \
+    --exclude='/bin/ocamldoc' \
+    --exclude='/bin/ocamldoc.opt' \
+    --exclude='/bin/ocamlobjinfo.opt' \
     "$prefix"/ "$stage"/
+
+# Coq's own plugins (vernac, kernel, tactics, ltac, ssreflect, ...) load at
+# runtime via their .cmxs - the matching .a/.cma are only for statically
+# linking a *new* OCaml program against Coq as a library, which nothing
+# here does (QuickChick's own native-link step only needs zarith and
+# unix, both untouched below).
+find "$stage/lib/coq-core" \( -name '*.a' -o -name '*.cma' \) -delete
 
 printf 'coq: stripping debug symbols ...\n' >&2
 find "$stage" -type f -print0 \
@@ -121,9 +135,11 @@ bin/, lib/, and share/.
 Trimmed from this bundle to save space, since this wrapper only runs coqc
 (not an IDE): the coq-serapi and coqide/coqidetop protocol servers used by
 some editor integrations, bytecode (.byte) duplicates of tools whose native
-.opt build is used instead, and build-only tooling (dune, ocamldebug, the
-interactive toplevel, .cmt/.cmti type-annotation files, ppx preprocessors)
-that isn't needed to run already-compiled proofs and libraries.
+.opt build is used instead, build-only tooling (dune, ocamldebug, the
+interactive toplevel, .cmt/.cmti type-annotation files, ppx preprocessors,
+ocamldoc, the OCaml compiler-as-a-library dev kit), and Coq's own plugin
+.a/.cma static archives (their .cmxs - what's actually loaded at runtime -
+are kept).
 EOF
 
 printf 'coq: packing tarball ...\n' >&2

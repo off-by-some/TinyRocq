@@ -2,18 +2,18 @@
 #
 # Pushes every TinyRocq release image to a container registry.
 #
-# Required:
-#   TINYROCQ_REGISTRY            Registry + namespace, e.g.
+# Optional:
+#   TINYROCQ_REGISTRY             Registry + namespace, e.g.
 #                                 ghcr.io/cassidybridges or
 #                                 docker.io/cassidybridges
-#
-# Optional:
+#                                 (default: docker.io/cassidybridges)
 #   TINYROCQ_IMAGE_NAME           Repository name within the registry
 #                                 (default: tinyrocq)
 #   TINYROCQ_REGISTRY_USERNAME    Non-interactive `docker login`; omit
 #   TINYROCQ_REGISTRY_PASSWORD    both if already logged in.
 #
 # Usage:
+#   scripts/deploy                       # pushes to docker.io/cassidybridges
 #   TINYROCQ_REGISTRY=ghcr.io/you scripts/deploy
 #   scripts/deploy --dry-run
 #
@@ -35,7 +35,8 @@ case "${1:-}" in
         dry_run=true
         ;;
     -h | --help)
-        printf 'usage: TINYROCQ_REGISTRY=<registry>/<namespace> %s [--dry-run]\n' "$0"
+        printf 'usage: %s [--dry-run]\n' "$0"
+        printf '  (pushes to docker.io/cassidybridges by default; override with TINYROCQ_REGISTRY)\n'
         exit 0
         ;;
     "") ;;
@@ -45,13 +46,8 @@ case "${1:-}" in
         ;;
 esac
 
-if [[ -z "${TINYROCQ_REGISTRY:-}" ]]; then
-    printf 'deploy: TINYROCQ_REGISTRY is not set.\n' >&2
-    printf 'Set it to your registry and namespace, e.g.:\n' >&2
-    printf '  TINYROCQ_REGISTRY=ghcr.io/you scripts/deploy\n' >&2
-    exit 64
-fi
-readonly registry="${TINYROCQ_REGISTRY%/}"
+registry="${TINYROCQ_REGISTRY:-docker.io/cassidybridges}"
+readonly registry="${registry%/}"
 
 if ! command -v docker >/dev/null 2>&1; then
     printf 'deploy: Docker is required but was not found in PATH.\n' >&2

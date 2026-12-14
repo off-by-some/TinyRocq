@@ -1,101 +1,216 @@
 #!/usr/bin/env bash
 #
-# Resolves and, if needed, builds the Docker image that `coq` runs. Can be
-# run standalone to pre-build the image ahead of time.
+# TinyRocq build orchestrator.
 #
-# On success, prints the resolved image tag on stdout; everything else goes
-# to stderr.
+#   ./build                              # all four runtime images
+#   ./build --profile core               # core scratch + core-debian
+#   ./build --profile sdk                # sdk scratch + sdk-debian
+#   ./build --runtime scratch            # both scratch images
+#   ./build --runtime debian             # both Debian images
+#   ./build --profile core --runtime scratch
+#   ./build --portable                   # both portable tar.zst archives
+#   ./build --portable --profile core    # core portable archive only
+#   ./build --all --jobs 16              # every image + both archives
 #
-# --portable additionally exports the image's opam switch as a relocatable,
-# offline tarball under dist/ - see README.md.
+# Every image is built via `docker buildx build --target <stage>`, each
+# stage defined in ./Dockerfile. Building more than one target in a run
+# never repeats the expensive opam/packaging work: packaged-core and
+# packaged-sdk are each built once and reused (Docker's own layer cache)
+# by every runtime image and portable archive that depends on them.
 
 set -Eeuo pipefail
 
 readonly script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 readonly coq_version="8.20.1"
+readonly arch="x86_64"
 
-portable=false
-for arg in "$@"; do
-    case "$arg" in
-        --portable) portable=true ;;
+profile=""
+runtime=""
+jobs=""
+compression_level=19
+do_portable=false
+do_all=false
+
+usage() {
+    cat <<'EOF'
+usage: build [--profile core|sdk] [--runtime scratch|debian]
+             [--jobs|-j N] [--compression-level N]
+             [--portable] [--all]
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --profile)
+            [[ -n "${2:-}" ]] || { printf 'build: --profile needs a value\n' >&2; exit 64; }
+            case "$2" in
+                core | sdk) ;;
+                *) printf 'build: --profile must be "core" or "sdk" (got %s)\n' "$2" >&2; exit 64 ;;
+            esac
+            [[ -z "$profile" ]] || { printf 'build: --profile given more than once\n' >&2; exit 64; }
+            profile="$2"
+            shift 2
+            ;;
+        --runtime)
+            [[ -n "${2:-}" ]] || { printf 'build: --runtime needs a value\n' >&2; exit 64; }
+            case "$2" in
+                scratch | debian) ;;
+                *) printf 'build: --runtime must be "scratch" or "debian" (got %s)\n' "$2" >&2; exit 64 ;;
+            esac
+            [[ -z "$runtime" ]] || { printf 'build: --runtime given more than once\n' >&2; exit 64; }
+            runtime="$2"
+            shift 2
+            ;;
+        --jobs | -j)
+            [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || { printf 'build: --jobs needs a positive integer\n' >&2; exit 64; }
+            jobs="$2"
+            shift 2
+            ;;
+        --compression-level)
+            [[ "${2:-}" =~ ^[0-9]+$ ]] || { printf 'build: --compression-level needs a non-negative integer\n' >&2; exit 64; }
+            compression_level="$2"
+            shift 2
+            ;;
+        --portable)
+            do_portable=true
+            shift
+            ;;
+        --all)
+            do_all=true
+            shift
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
         *)
-            printf 'coq: build: unknown argument %s\n' "$arg" >&2
+            printf 'build: unknown argument %s\n' "$1" >&2
+            usage >&2
             exit 64
             ;;
     esac
 done
 
 if ! command -v docker >/dev/null 2>&1; then
-    printf 'coq: Docker is required but was not found in PATH.\n' >&2
+    printf 'build: Docker is required but was not found in PATH.\n' >&2
+    exit 127
+fi
+if ! docker info >/dev/null 2>&1; then
+    printf 'build: Docker is installed, but its daemon is not available.\n' >&2
+    exit 125
+fi
+if ! docker buildx version >/dev/null 2>&1; then
+    printf 'build: docker buildx is required but was not found.\n' >&2
     exit 127
 fi
 
-if ! docker info >/dev/null 2>&1; then
-    printf 'coq: Docker is installed, but its daemon is not available.\n' >&2
-    exit 125
+readonly jobs="${jobs:-$(nproc)}"
+
+profiles=(core sdk)
+[[ -z "$profile" ]] || profiles=("$profile")
+runtimes=(scratch debian)
+[[ -z "$runtime" ]] || runtimes=("$runtime")
+
+do_images=true
+if $do_portable && ! $do_all; then
+    do_images=false
+fi
+if $do_all; then
+    do_portable=true
+    do_images=true
 fi
 
-hash_file() {
-    if command -v sha256sum >/dev/null 2>&1; then
-        sha256sum "$1" | awk '{print $1}'
-    elif command -v shasum >/dev/null 2>&1; then
-        shasum -a 256 "$1" | awk '{print $1}'
-    else
-        printf 'coq: sha256sum or shasum is required to identify the image.\n' >&2
-        exit 127
-    fi
+build_target() {
+    local target="$1" tag="tinyrocq:${coq_version}-$1"
+    printf 'build: building %s -> %s ...\n' "$target" "$tag" >&2
+    docker buildx build \
+        --builder default \
+        --target "$target" \
+        --build-arg "COQ_VERSION=${coq_version}" \
+        --build-arg "BUILD_JOBS=${jobs}" \
+        --output "type=image,name=${tag},push=false,store=true,compression=zstd,compression-level=${compression_level},force-compression=true,oci-mediatypes=true" \
+        "$script_dir"
+    docker tag "$tag" "tinyrocq:${target}"
+    printf 'build: tagged %s and tinyrocq:%s\n' "$tag" "$target" >&2
 }
 
-if [[ -n "${COQ_DOCKER_IMAGE:-}" ]]; then
-    image="$COQ_DOCKER_IMAGE"
-    use_local_dockerfile=false
-else
-    dockerfile_hash="$(hash_file "$script_dir/Dockerfile")"
-    image="coq-toolchain:${coq_version}-${dockerfile_hash:0:12}"
-    use_local_dockerfile=true
+if $do_images; then
+    built_sdk_scratch=false
+    for p in "${profiles[@]}"; do
+        for r in "${runtimes[@]}"; do
+            if [[ "$r" == scratch ]]; then
+                target="$p"
+            else
+                target="${p}-debian"
+            fi
+            build_target "$target"
+            if [[ "$p" == sdk && "$r" == scratch ]]; then
+                built_sdk_scratch=true
+            fi
+        done
+    done
+
+    if [[ " ${profiles[*]} " == *" sdk "* ]]; then
+        printf 'build: tagging tinyrocq:builder (internal dev image, not a release tag) ...\n' >&2
+        docker buildx build \
+            --builder default \
+            --target builder \
+            --build-arg "COQ_VERSION=${coq_version}" \
+            --build-arg "BUILD_JOBS=${jobs}" \
+            --output "type=image,name=tinyrocq:builder,push=false,store=true" \
+            "$script_dir"
+    fi
+
+    if $built_sdk_scratch; then
+        docker tag "tinyrocq:${coq_version}-sdk" "tinyrocq:${coq_version}"
+        docker tag "tinyrocq:${coq_version}-sdk" "tinyrocq:latest"
+        printf 'build: tagged tinyrocq:%s and tinyrocq:latest -> tinyrocq:%s-sdk\n' "$coq_version" "$coq_version" >&2
+    fi
 fi
 
-build_mode="${COQ_DOCKER_BUILD:-auto}"
-case "$build_mode" in
-    auto)
-        if [[ "$use_local_dockerfile" == true ]] \
-            && ! docker image inspect "$image" >/dev/null 2>&1; then
-            printf 'coq: building Docker image %s (first run only) ...\n' "$image" >&2
-            docker build --tag "$image" "$script_dir"
-        fi
-        ;;
-    always)
-        if [[ "$use_local_dockerfile" != true ]]; then
-            printf 'coq: COQ_DOCKER_BUILD=always cannot be combined with COQ_DOCKER_IMAGE.\n' >&2
-            exit 64
-        fi
-        printf 'coq: rebuilding Docker image %s ...\n' "$image" >&2
-        docker build --pull --tag "$image" "$script_dir"
-        ;;
-    never)
-        ;;
-    *)
-        printf 'coq: COQ_DOCKER_BUILD must be auto, always, or never (got %s).\n' "$build_mode" >&2
-        exit 64
-        ;;
-esac
+if $do_portable; then
+    dist_dir="$script_dir/dist"
+    mkdir -p "$dist_dir"
+    extract_dirs=()
+    trap 'rm -rf "${extract_dirs[@]}"' EXIT
+    for p in "${profiles[@]}"; do
+        bundle_name="tinyrocq-${coq_version}-${p}-linux-${arch}"
+        extract_dir="$(mktemp -d)"
+        extract_dirs+=("$extract_dir")
 
-if [[ "$portable" == true ]]; then
-    out_dir="$script_dir/dist"
-    mkdir -p "$out_dir"
-    printf 'coq: exporting portable bundle from %s (this can take a few minutes) ...\n' "$image" >&2
-    docker run \
-        --rm \
-        --init \
-        --user "$(id -u):$(id -g)" \
-        --env HOME=/tmp \
-        --tmpfs /tmp:rw,exec,nosuid,size=1g \
-        --volume "$out_dir:/out:rw" \
-        --volume "$script_dir/scripts/package-portable.sh:/opt/package-portable.sh:ro" \
-        --volume "$script_dir/scripts/portable-launcher.sh:/opt/portable-launcher.sh:ro" \
-        --entrypoint bash \
-        "$image" /opt/package-portable.sh "$coq_version" /out /opt/portable-launcher.sh
-    exit 0
+        printf 'build: extracting export-%s ...\n' "$p" >&2
+        docker buildx build \
+            --builder default \
+            --target "export-${p}" \
+            --build-arg "COQ_VERSION=${coq_version}" \
+            --build-arg "BUILD_JOBS=${jobs}" \
+            --output "type=local,dest=${extract_dir}" \
+            "$script_dir"
+
+        local_tree="${extract_dir}/opt/tinyrocq"
+        if [[ ! -d "$local_tree" ]]; then
+            printf 'build: expected %s after extraction, not found\n' "$local_tree" >&2
+            exit 1
+        fi
+        # Rename to the bundle's own name so the tar's top-level entry
+        # matches - simpler and more robust than a --transform regex.
+        mv "$local_tree" "$extract_dir/$bundle_name"
+        local_tree="$extract_dir/$bundle_name"
+
+        printf 'build: packing %s (zstd -%s, %s threads) ...\n' "$bundle_name" "$compression_level" "$jobs" >&2
+        tar \
+            --sort=name \
+            --mtime="@${SOURCE_DATE_EPOCH:-0}" \
+            --owner=0 --group=0 --numeric-owner \
+            -C "$extract_dir" \
+            -cf - "$bundle_name" \
+            | zstd -T"$jobs" -"$compression_level" --long=27 -q -f -o "$dist_dir/$bundle_name.tar.zst"
+        (cd "$dist_dir" && sha256sum "$bundle_name.tar.zst" > "$bundle_name.tar.zst.sha256")
+        cp "$local_tree/MANIFEST.txt" "$dist_dir/$bundle_name.MANIFEST.txt"
+        cp "$local_tree/THIRD-PARTY-LICENSES.txt" "$dist_dir/$bundle_name.THIRD-PARTY-LICENSES.txt"
+
+        rm -rf "$extract_dir"
+        printf 'build: wrote %s/%s.tar.zst\n' "$dist_dir" "$bundle_name" >&2
+    done
+    trap - EXIT
 fi
-
-printf '%s\n' "$image"

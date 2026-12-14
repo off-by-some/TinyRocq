@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 #
-# Exercises a portable bundle (from `build --portable`) against the fixtures
-# under tests/portable/fixtures: importing every bundled library, running
-# tactics from dynamically loaded plugins, QuickChick, Extraction, and a
-# multi-file project. Takes the bundle as a directory or a .tar.zst; with no
-# argument, uses the single tarball under dist/ if there is exactly one.
-# Extracting a .tar.zst needs `zstd` on this machine's PATH (the bundle
-# itself needs no such thing once extracted).
+# Exercises a portable bundle (from `build --portable`) against the
+# fixtures under tests/portable/fixtures: importing every bundled
+# library, running tactics from dynamically loaded plugins, QuickChick,
+# Extraction, a multi-file project, and coqtop. Takes the bundle as a
+# directory or a .tar.zst; with no argument, uses the single tarball
+# under dist/ if there is exactly one. Extracting a .tar.zst needs
+# `zstd` on this machine's PATH (the bundle itself needs no such thing
+# once extracted).
+#
+# Profile-aware: the "core" profile only ships upstream Coq, none of the
+# extra SDK libraries - this script reads the bundle's own MANIFEST.txt
+# to decide which fixtures even apply, rather than assuming one profile.
 #
 # Deliberately only ever execs the bundle's own ./coq - no opam, no Docker -
 # so this verifies the same thing a user on a bare target machine would get.
@@ -22,7 +27,7 @@ if [[ -z "$input" ]]; then
     mapfile -t candidates < <(find "$repo_dir/dist" -maxdepth 1 -name '*.tar.zst' 2>/dev/null)
     if [[ ${#candidates[@]} -ne 1 ]]; then
         printf 'usage: %s <bundle-dir-or-tarball.tar.zst>\n' "$0" >&2
-        printf '(no single tarball found under dist/ to default to)\n' >&2
+        printf '(found %d tarballs under dist/ - name one explicitly)\n' "${#candidates[@]}" >&2
         exit 64
     fi
     input="${candidates[0]}"
@@ -59,7 +64,12 @@ if [[ ! -x "$coq" ]]; then
     exit 1
 fi
 
-printf 'coq: testing bundle at %s\n\n' "$bundle" >&2
+sdk=false
+if [[ -f "$bundle/MANIFEST.txt" ]] && grep -q '^coq-quickchick' "$bundle/MANIFEST.txt"; then
+    sdk=true
+fi
+
+printf 'coq: testing bundle at %s (profile: %s)\n\n' "$bundle" "$([[ "$sdk" == true ]] && echo sdk || echo core)" >&2
 
 pass=0
 fail=0
@@ -88,28 +98,15 @@ skip_test() {
 
 cp "$fixtures_dir"/*.v "$work/"
 
-printf '=== importing each bundled library ===\n\n'
-for lib in \
-    mathcomp_ssreflect mathcomp_analysis mathcomp_finmap \
-    mathcomp_algebra_tactics mathcomp_zify mathcomp_multinomials mathcomp_word \
-    coquelicot flocq equations stdpp extlib \
-    bignums hierarchy_builder simple_io elpi aac_tactics itauto hammer interval \
-; do
-    run "library: $lib" "lib_$lib.v"
-done
-
+# Core (upstream Coq only) vs SDK (+ every extra library) - these are all
+# core-coq functionality (ltac/ltac2/micromega/ring/btauto/firstorder are
+# bundled with coq-core itself, not separate opam packages), so they're
+# exercised regardless of profile.
 printf '=== tactics from dynamically loaded plugins ===\n\n'
 run "plugin tactics (lia/ring/btauto/firstorder/ltac2)" "plugins_tactics.v"
 
 printf '=== extraction to OCaml ===\n\n'
 run "Extraction vernacular" "extraction.v"
-
-printf '=== QuickChick property testing ===\n\n'
-if command -v cc >/dev/null 2>&1 || command -v gcc >/dev/null 2>&1; then
-    run "QuickCheck prop_add_comm" "quickchick_prop.v"
-else
-    skip_test "QuickCheck prop_add_comm" "no C toolchain (cc/gcc) on PATH - a documented bundle requirement, not a packaging defect"
-fi
 
 printf '=== compiling multiple interdependent .v files ===\n\n'
 printf -- '--- multi-file project (a.v then b.v, via -Q) ---\n'
@@ -137,6 +134,28 @@ else
     tail -n 20 "$work/coqtop.log" 2>/dev/null | sed 's/^/    /'
     printf '\n'
     fail=$((fail + 1))
+fi
+
+# SDK-only: every extra library, and QuickChick.
+if $sdk; then
+    printf '=== importing each bundled library (sdk) ===\n\n'
+    for lib in \
+        mathcomp_ssreflect mathcomp_analysis mathcomp_finmap \
+        mathcomp_algebra_tactics mathcomp_zify mathcomp_multinomials mathcomp_word \
+        coquelicot flocq equations stdpp extlib \
+        bignums hierarchy_builder simple_io elpi aac_tactics itauto hammer interval \
+    ; do
+        run "library: $lib" "lib_$lib.v"
+    done
+
+    printf '=== QuickChick property testing ===\n\n'
+    if command -v cc >/dev/null 2>&1 || command -v gcc >/dev/null 2>&1; then
+        run "QuickCheck prop_add_comm" "quickchick_prop.v"
+    else
+        skip_test "QuickCheck prop_add_comm" "no C toolchain (cc/gcc) on PATH - a documented bundle requirement, not a packaging defect"
+    fi
+else
+    printf '=== core profile: skipping SDK-only library/QuickChick fixtures ===\n\n'
 fi
 
 printf '=== summary: %d passed, %d failed, %d skipped ===\n' "$pass" "$fail" "$skip"

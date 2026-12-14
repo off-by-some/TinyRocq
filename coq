@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
+#
+# Quick ad hoc `coqc` via Docker, using whichever TinyRocq image `./build`
+# has already produced (default: tinyrocq:latest, the SDK scratch image).
+# Override with COQ_DOCKER_IMAGE=tinyrocq:8.20.1-core (or any other tag)
+# for a different profile/runtime.
 
 set -Eeuo pipefail
 
-readonly script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 readonly host_workdir="$(pwd -P)"
 
 if [[ "$host_workdir" == "/" ]]; then
@@ -10,13 +14,31 @@ if [[ "$host_workdir" == "/" ]]; then
     exit 64
 fi
 
-image="$("$script_dir/build")"
+if ! command -v docker >/dev/null 2>&1; then
+    printf 'coq: Docker is required but was not found in PATH.\n' >&2
+    exit 127
+fi
+if ! docker info >/dev/null 2>&1; then
+    printf 'coq: Docker is installed, but its daemon is not available.\n' >&2
+    exit 125
+fi
+
+readonly image="${COQ_DOCKER_IMAGE:-tinyrocq:latest}"
+
+if ! docker image inspect "$image" >/dev/null 2>&1; then
+    printf 'coq: image %s not found locally. Build it first, e.g.:\n' "$image" >&2
+    printf '  ./build --profile sdk --runtime scratch\n' >&2
+    exit 1
+fi
 
 docker_args=(
     run
     --rm
     --init
     --network none
+    --read-only
+    --cap-drop ALL
+    --security-opt no-new-privileges
     --user "$(id -u):$(id -g)"
     --env HOME=/tmp
     --tmpfs /tmp:rw,exec,nosuid,size=512m

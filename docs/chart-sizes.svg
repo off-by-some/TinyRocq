@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 236" role="img" aria-label="Docker image size">
+  <title>Docker image size</title>
+  <rect width="720" height="236" fill="#1C1826"/>
+  <text x="20" y="30" font-size="15" font-weight="700" fill="#F4EFE6" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">Docker image size</text>
+  <g font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <text x="194" y="67" text-anchor="end" font-size="13" fill="#B8B2C4">coqorg/coq:8.20.1 (upstream)</text>
+  <rect x="206" y="50" width="410" height="24" rx="4" fill="#2C2638"/>
+  <rect x="206" y="50" width="410.0" height="24" rx="4" fill="#7D7A8A"/>
+  <text x="626" y="67" font-size="13" font-weight="600" fill="#F4EFE6">5.90 GB</text>
+  <text x="194" y="101" text-anchor="end" font-size="13" fill="#B8B2C4">tinyrocq:core</text>
+  <rect x="206" y="84" width="410" height="24" rx="4" fill="#2C2638"/>
+  <rect x="206" y="84" width="60.0" height="24" rx="4" fill="#6FCF9E"/>
+  <text x="626" y="101" font-size="13" font-weight="600" fill="#F4EFE6">885 MB</text>
+  <text x="194" y="135" text-anchor="end" font-size="13" fill="#B8B2C4">tinyrocq:core-debian</text>
+  <rect x="206" y="118" width="410" height="24" rx="4" fill="#2C2638"/>
+  <rect x="206" y="118" width="66.5" height="24" rx="4" fill="#6FCF9E"/>
+  <text x="626" y="135" font-size="13" font-weight="600" fill="#F4EFE6">980 MB</text>
+  <text x="194" y="169" text-anchor="end" font-size="13" fill="#B8B2C4">tinyrocq:sdk</text>
+  <rect x="206" y="152" width="410" height="24" rx="4" fill="#2C2638"/>
+  <rect x="206" y="152" width="100.2" height="24" rx="4" fill="#A99BE8"/>
+  <text x="626" y="169" font-size="13" font-weight="600" fill="#F4EFE6">1.44 GB</text>
+  <text x="194" y="203" text-anchor="end" font-size="13" fill="#B8B2C4">tinyrocq:sdk-debian</text>
+  <rect x="206" y="186" width="410" height="24" rx="4" fill="#2C2638"/>
+  <rect x="206" y="186" width="124.5" height="24" rx="4" fill="#A99BE8"/>
+  <text x="626" y="203" font-size="13" font-weight="600" fill="#F4EFE6">1.79 GB</text>
+  </g>
+</svg>

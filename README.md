@@ -1,118 +1,153 @@
-# Dockerized Coq compiler
+# TinyRocq
 
-`./coq` behaves like `coqc`, but runs Coq 8.20.1 in Docker. The current
-directory is mounted at the same absolute path inside the container, so normal
-relative paths, absolute project paths, `-Q`, and `-R` arguments continue to
-work. Generated `.vo`, `.glob`, and auxiliary files are owned by the host user.
+<div align="center">
 
-The image also includes a broad set of Coq libraries and proof automation
-(Mathematical Components and friends, Coquelicot, Flocq, Equations, stdpp,
-ExtLib, QuickChick, hammer-tactics, interval, and more) - see `Dockerfile`
-for the exact opam package list, or `dist/*/README.txt` inside a portable
-export (below) for the live list with versions, generated from the opam
-switch itself rather than hand-maintained here.
+<img src="assets/banner.svg" alt="TinyRocq">
 
-## Usage
 
-Docker must be installed and its daemon must be running. Then compile a file
-from the project directory:
+<a href="https://hub.docker.com/r/cassidybridges/tinyrocq"><img src="https://img.shields.io/docker/v/cassidybridges/tinyrocq?sort=semver&label=version" alt="Docker version"></a>
+<a href="https://hub.docker.com/r/cassidybridges/tinyrocq"><img src="https://img.shields.io/docker/image-size/cassidybridges/tinyrocq/latest" alt="Docker image size"></a>
+<a href="https://hub.docker.com/r/cassidybridges/tinyrocq"><img src="https://img.shields.io/docker/pulls/cassidybridges/tinyrocq" alt="Docker pulls"></a>
 
-```sh
-./coq Example.v
-./coq -Q theories MyProject theories/Main.v
-./coq --version
-```
 
-The first command builds the image; later commands reuse it. Changing the
-Dockerfile automatically selects and builds a fresh image.
+TinyRocq packages the Coq 8.20 proof assistant along with a curated collection of libraries into lightweight Docker images and allows you to build self-contained, relocatable Linux archives.
 
-To pre-build (or refresh) the image without compiling anything, run the build
-step on its own:
+</div>
+
+<br>
+
+## Quick Start
+
+Prebuilt images are available on [Docker Hub](https://hub.docker.com/r/cassidybridges/tinyrocq) in two profiles:
 
 ```sh
-./build
+# a minimal Coq installation, including `coqc`, `coqtop`, and the standard library.
+docker pull cassidybridges/tinyrocq:8.20.1-core
+
+# extends `core` with a collection of preinstalled libraries for formal verification.
+docker pull cassidybridges/tinyrocq:8.20.1-sdk
 ```
 
-`./coq` calls this same script before every run, so there's no need to run it
-manually unless you want to warm the image ahead of time (e.g. in CI).
+If you'd like to check out the [other available images](#available-images), or you'd prefer to run Coq outside of Docker, both profiles can also be built as [portable Linux archives](#portable-archives).
 
-Run the included integration check with:
+
+
+## Running with Docker
+
+
+To compile a Coq file or start an interactive session:
 
 ```sh
-./coq tests/smoke.v
+docker run --rm -v "$PWD:/work" -w /work --user "$(id -u):$(id -g)" \
+  cassidybridges/tinyrocq:8.20.1-core Example.v
+
+docker run --rm -it -v "$PWD:/work" -w /work --user "$(id -u):$(id -g)" \
+  --entrypoint /opt/tinyrocq/coqtop cassidybridges/tinyrocq:8.20.1-core
 ```
 
-The compiler runs without network access. Only the current directory is
-writable from the container; `/tmp` is ephemeral.
+Command-line arguments, including `-Q` and `-R`, work as they would with a local installation of `coqc` and `coqtop`, using paths accessible within the container.
 
-## Configuration
+For example, Compiling a given file `sum.v`:
 
-- `COQ_DOCKER_BUILD=always` rebuilds and refreshes the base image.
-- `COQ_DOCKER_BUILD=never` disables automatic local builds.
-- `COQ_DOCKER_IMAGE=repository/image:tag` runs a prebuilt replacement image;
-  it must use `coqc` as its entrypoint. This also skips the local build.
+```coq
+Require Import Lia.
 
-For multi-file projects, use the wrapper anywhere a build command expects
-`coqc`, for example `COQC="$PWD/coq" make`.
+Theorem sum_comm n m : n + m = m + n.
+Proof. lia. Qed.
+```
 
-## Portable (no-Docker) export
+produces a `sum.vo` file in your working directory.
 
-`./build --portable` exports the opam switch baked into the image as a
-self-contained, offline tarball:
+
+<br>
+
+## Small footprint. Sound foundations.
+
+A typical Coq Docker image can weigh several gigabytes. Much of that footprint comes from the machinery used to build it: the opam toolchain, compiler internals, redundant bytecode binaries, and build tools that many workflows never need.
+
+TinyRocq separates what is needed to build Coq from what is needed to use it, retaining the runtime dependencies of `coqc`, `coqtop`, and their libraries.
+
+<div align="center">
+  <img src="docs/chart-sizes.svg" alt="Docker image size, grouped by profile: coqorg/coq:8.20.1 upstream at 5.90 GB; tinyrocq:core at 885 MB and tinyrocq:core-debian at 980 MB; tinyrocq:sdk at 1.44 GB and tinyrocq:sdk-debian at 1.79 GB" width="100%">
+</div>
+
+The `core` image provides the same package selection as upstream at roughly one-seventh of its size. Even the `sdk` image, with 55 additional packages, weighs in at less than a quarter of the original.
+
+Both profiles are also available as self-contained, compressed portable archives. No rebuilding the toolchain, no local opam installation, and no container runtime required.
+
+<div align="center">
+  <img src="docs/chart-install.svg" alt="Install size by packaging stage: core goes from a 2.56 GB plain opam install, to 669 MB packaged by TinyRocq, to a 147 MB portable archive; sdk goes from 3.21 GB, to 1.08 GB, to 276 MB" width="100%">
+</div>
+
+Less to download, less to store, and less time spent setting things up. More time spent doing mathematics.
+
+You're... welcome?
+
+<br>
+
+
+## Portable archives
+
+Both the `core` and `sdk` profiles can also be built as portable, self-contained archives:
 
 ```sh
 ./build --portable
 ```
 
-This produces:
-
-```
-dist/
-├── coq-8.20.1-linux-x86_64.tar.zst
-└── coq-8.20.1-linux-x86_64.tar.zst.sha256
-```
-
-On another Linux x86_64 machine, with no Docker, opam, sudo, installation
-step, or network access:
+Once built, extract the desired archive and invoke the compiler directly:
 
 ```sh
-zstd -dc coq-8.20.1-linux-x86_64.tar.zst | tar -xf -
-cd coq-8.20.1-linux-x86_64
-
-./coq --version
-./coq /path/to/proof.v
-
-./coqtop            # interactive REPL
+zstd -dc tinyrocq-8.20.1-sdk-linux-x86_64.tar.zst | tar -xf -
+cd tinyrocq-8.20.1-sdk-linux-x86_64
+./coq proof.v
 ```
 
-(A `zstd`/`unzstd` binary - or a `tar` built with zstd support, letting you
-use `tar --zstd -xf ...` instead - needs to be on the target's `PATH` to
-extract it; everything *inside* the archive is still fully self-contained.)
+The installation is relocatable, including onto a read-only mount. Each archive includes a `MANIFEST.txt` listing every bundled package and version, and a `THIRD-PARTY-LICENSES.txt` recording their declared licenses. Both are generated directly from the opam switch.
 
-The directory is relocatable - move or copy it anywhere and `./coq`/`./coqtop` keep
-working. It bundles the OCaml toolchain, findlib, Coq, and every library
-listed above (QuickChick included).
+The host must provide a glibc version at least as recent as the one specified in the bundle's `README.txt`. The `sdk` profile and QuickChick require a C toolchain on `PATH`.
 
-Two caveats, both inherent to what's bundled rather than to this packaging:
+<br>
 
-- The target needs glibc at least as new as whatever version the bundle's
-  binaries actually require - derived at packaging time from their
-  versioned symbols, not assumed, and stated precisely in the bundle's own
-  `README.txt`.
-- QuickChick's extraction-and-run feature compiles and executes generated
-  OCaml/C code at proof-check time, so it additionally needs a C toolchain
-  (`cc`/`gcc`, `ld`, `as`) on the target's `PATH`. This matches a documented
-  limitation of upstream Coq Platform's own prebuilt binaries.
+## Building locally
 
-To verify a bundle actually works - importing every bundled library,
-running tactics from dynamically loaded plugins, QuickChick, Extraction,
-and a multi-file project - run:
+Building TinyRocq locally requires Docker with Buildx.
+
+The `build` script can be used to build Docker images, portable archives, or both. By default, it builds both profiles (`core` and `sdk`) for both base image variants (`scratch` and `debian`).
 
 ```sh
-./scripts/test-portable.sh dist/coq-8.20.1-linux-x86_64.tar.zst
+./build                     # Build all four Docker images
+./build --profile core      # Build only the core images
+./build --runtime scratch   # Build only the scratch images
+./build --portable          # Build both portable archives
+./build --all --jobs 16     # Build everything with 16 parallel jobs
 ```
 
-It only ever execs the bundle's own `./coq` (no opam, no Docker), so it
-checks the same thing a user on a bare target machine would get. It also
-accepts an already-extracted bundle directory, and defaults to the single
-tarball under `dist/` if you omit the argument.
+### Build options
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--profile` | Select `core` or `sdk` | Both |
+| `--runtime` | Select `scratch` or `debian` | Both |
+| `--jobs`, `-j` | Number of parallel build jobs | CPU count |
+| `--compression-level` | Zstandard compression level | `19` |
+| `--portable` | Build portable archives instead of Docker images | Off |
+| `--all` | Build Docker images and portable archives | Off |
+
+Options can be combined to select the desired build configuration.
+
+
+
+## Available images
+
+Both profiles can be built using either `scratch` or `debian:bookworm-slim` as their base image.
+
+| Local image tag | Docker Hub tag | Base | Contents |
+| --- | --- | --- | --- |
+| `tinyrocq:core` | `cassidybridges/tinyrocq:8.20.1-core` | `scratch` | Upstream Coq and its standard library |
+| `tinyrocq:sdk` | `cassidybridges/tinyrocq:8.20.1-sdk` | `scratch` | Core, plus the full library set (Mathematical Components, Coquelicot, Flocq, Equations, stdpp, QuickChick, hammer-tactics, and more) |
+| `tinyrocq:core-debian` | `cassidybridges/tinyrocq:8.20.1-core-debian` | `debian:bookworm-slim` | Core, with a Debian userspace |
+| `tinyrocq:sdk-debian` | `cassidybridges/tinyrocq:8.20.1-sdk-debian` | `debian:bookworm-slim` | SDK, with a Debian userspace and a C toolchain for QuickChick's native extraction-and-run feature |
+
+`cassidybridges/tinyrocq:latest` and `cassidybridges/tinyrocq:8.20.1` both point at `sdk`.
+
+<br>

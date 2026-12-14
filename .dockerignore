@@ -1,2 +1,6 @@
 *
 !Dockerfile
+!scripts/package-stage.sh
+!scripts/portable-launcher.sh
+!LICENSE
+!NOTICE

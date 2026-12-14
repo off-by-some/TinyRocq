@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 270" role="img" aria-label="Install size, by packaging stage">
+  <title>Install size, by packaging stage</title>
+  <rect width="720" height="270" fill="#1C1826"/>
+  <text x="20" y="30" font-size="15" font-weight="700" fill="#F4EFE6" font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">Install size, by packaging stage</text>
+  <g font-family="-apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+  <text x="194" y="67" text-anchor="end" font-size="13" fill="#B8B2C4">core, plain opam install</text>
+  <rect x="206" y="50" width="410" height="24" rx="4" fill="#2C2638"/>
+  <rect x="206" y="50" width="326.7" height="24" rx="4" fill="#6FCF9E"/>
+  <text x="626" y="67" font-size="13" font-weight="600" fill="#F4EFE6">2.56 GB</text>
+  <text x="194" y="101" text-anchor="end" font-size="13" fill="#B8B2C4">core, packaged by TinyRocq</text>
+  <rect x="206" y="84" width="410" height="24" rx="4" fill="#2C2638"/>
+  <rect x="206" y="84" width="83.6" height="24" rx="4" fill="#6FCF9E"/>
+  <text x="626" y="101" font-size="13" font-weight="600" fill="#F4EFE6">669 MB</text>
+  <text x="194" y="135" text-anchor="end" font-size="13" fill="#B8B2C4">core, portable .tar.zst</text>
+  <rect x="206" y="118" width="410" height="24" rx="4" fill="#2C2638"/>
+  <rect x="206" y="118" width="18.3" height="24" rx="4" fill="#6FCF9E"/>
+  <text x="626" y="135" font-size="13" font-weight="600" fill="#F4EFE6">147 MB</text>
+  <text x="194" y="169" text-anchor="end" font-size="13" fill="#B8B2C4">sdk, plain opam install</text>
+  <rect x="206" y="152" width="410" height="24" rx="4" fill="#2C2638"/>
+  <rect x="206" y="152" width="410.0" height="24" rx="4" fill="#A99BE8"/>
+  <text x="626" y="169" font-size="13" font-weight="600" fill="#F4EFE6">3.21 GB</text>
+  <text x="194" y="203" text-anchor="end" font-size="13" fill="#B8B2C4">sdk, packaged by TinyRocq</text>
+  <rect x="206" y="186" width="410" height="24" rx="4" fill="#2C2638"/>
+  <rect x="206" y="186" width="138.2" height="24" rx="4" fill="#A99BE8"/>
+  <text x="626" y="203" font-size="13" font-weight="600" fill="#F4EFE6">1.08 GB</text>
+  <text x="194" y="237" text-anchor="end" font-size="13" fill="#B8B2C4">sdk, portable .tar.zst</text>
+  <rect x="206" y="220" width="410" height="24" rx="4" fill="#2C2638"/>
+  <rect x="206" y="220" width="34.4" height="24" rx="4" fill="#A99BE8"/>
+  <text x="626" y="237" font-size="13" font-weight="600" fill="#F4EFE6">276 MB</text>
+  </g>
+</svg>

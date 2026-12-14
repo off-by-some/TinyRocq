@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+#
+# Pushes every TinyRocq release image to a container registry.
+#
+# Required:
+#   TINYROCQ_REGISTRY            Registry + namespace, e.g.
+#                                 ghcr.io/cassidybridges or
+#                                 docker.io/cassidybridges
+#
+# Optional:
+#   TINYROCQ_IMAGE_NAME           Repository name within the registry
+#                                 (default: tinyrocq)
+#   TINYROCQ_REGISTRY_USERNAME    Non-interactive `docker login`; omit
+#   TINYROCQ_REGISTRY_PASSWORD    both if already logged in.
+#
+# Usage:
+#   TINYROCQ_REGISTRY=ghcr.io/you scripts/deploy
+#   scripts/deploy --dry-run
+#
+# Pushes every tag `build` produces for the four release images (both
+# profiles, both runtime foundations) plus their unversioned aliases.
+# tinyrocq:builder is never deployed - it is an internal development
+# image, not a release artifact. Requires `build --all` to have been run
+# first, so every tag already exists locally; this script only tags and
+# pushes, it never builds.
+
+set -Eeuo pipefail
+
+readonly coq_version="8.20.1"
+readonly image_name="${TINYROCQ_IMAGE_NAME:-tinyrocq}"
+
+dry_run=false
+case "${1:-}" in
+    --dry-run)
+        dry_run=true
+        ;;
+    -h | --help)
+        printf 'usage: TINYROCQ_REGISTRY=<registry>/<namespace> %s [--dry-run]\n' "$0"
+        exit 0
+        ;;
+    "") ;;
+    *)
+        printf 'deploy: unknown argument %s\n' "$1" >&2
+        exit 64
+        ;;
+esac
+
+if [[ -z "${TINYROCQ_REGISTRY:-}" ]]; then
+    printf 'deploy: TINYROCQ_REGISTRY is not set.\n' >&2
+    printf 'Set it to your registry and namespace, e.g.:\n' >&2
+    printf '  TINYROCQ_REGISTRY=ghcr.io/you scripts/deploy\n' >&2
+    exit 64
+fi
+readonly registry="${TINYROCQ_REGISTRY%/}"
+
+if ! command -v docker >/dev/null 2>&1; then
+    printf 'deploy: Docker is required but was not found in PATH.\n' >&2
+    exit 127
+fi
+if ! docker info >/dev/null 2>&1; then
+    printf 'deploy: Docker is installed, but its daemon is not available.\n' >&2
+    exit 125
+fi
+
+if [[ -n "${TINYROCQ_REGISTRY_USERNAME:-}" && -n "${TINYROCQ_REGISTRY_PASSWORD:-}" ]]; then
+    registry_host="${registry%%/*}"
+    printf 'deploy: logging in to %s ...\n' "$registry_host" >&2
+    printf '%s' "$TINYROCQ_REGISTRY_PASSWORD" \
+        | docker login "$registry_host" --username "$TINYROCQ_REGISTRY_USERNAME" --password-stdin
+elif [[ -n "${TINYROCQ_REGISTRY_USERNAME:-}" || -n "${TINYROCQ_REGISTRY_PASSWORD:-}" ]]; then
+    printf 'deploy: set both TINYROCQ_REGISTRY_USERNAME and TINYROCQ_REGISTRY_PASSWORD, or neither.\n' >&2
+    exit 64
+fi
+
+# Every tag `build` creates for a release image: both profiles, both
+# runtime foundations, and the unversioned aliases.
+local_tags=(
+    "${image_name}:${coq_version}-core"
+    "${image_name}:${coq_version}-sdk"
+    "${image_name}:${coq_version}-core-debian"
+    "${image_name}:${coq_version}-sdk-debian"
+    "${image_name}:core"
+    "${image_name}:sdk"
+    "${image_name}:core-debian"
+    "${image_name}:sdk-debian"
+    "${image_name}:${coq_version}"
+    "${image_name}:latest"
+)
+
+missing=()
+for tag in "${local_tags[@]}"; do
+    docker image inspect "$tag" >/dev/null 2>&1 || missing+=("$tag")
+done
+if [[ "${#missing[@]}" -gt 0 ]]; then
+    printf 'deploy: missing local images - build them first:\n' >&2
+    printf '  %s\n' "${missing[@]}" >&2
+    printf '  ./build --all\n' >&2
+    exit 1
+fi
+
+for tag in "${local_tags[@]}"; do
+    remote_tag="${registry}/${tag}"
+    if $dry_run; then
+        printf 'deploy: (dry run) %s -> %s\n' "$tag" "$remote_tag" >&2
+        continue
+    fi
+    printf 'deploy: %s -> %s\n' "$tag" "$remote_tag" >&2
+    docker tag "$tag" "$remote_tag"
+    docker push "$remote_tag"
+done
+
+if $dry_run; then
+    printf 'deploy: dry run only, nothing pushed.\n' >&2
+else
+    printf 'deploy: pushed %d images to %s\n' "${#local_tags[@]}" "$registry" >&2
+fi

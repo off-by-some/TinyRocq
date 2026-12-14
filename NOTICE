@@ -1,0 +1,52 @@
+TinyRocq third-party notices
+=============================
+
+TinyRocq's own code (Dockerfile, build scripts, launcher, docs, tests) is
+MIT-licensed - see LICENSE. The images and portable archives it produces
+also contain unmodified third-party software, under its own licenses:
+
+Coq, its opam library set, and the OCaml-ecosystem packages they depend
+on (zarith, findlib, elpi, menhir, and others - whatever actually has
+files remaining under lib/ after packaging, not just the coq-*/rocq-*
+packages themselves)
+-------------------------------------------------------------------------
+Permissively (MIT, BSD-2/3-Clause) or weak-copyleft (several LGPL
+versions - zarith in particular is LGPL-2.0, with an OCaml linking
+exception - plus CeCILL-B/C) licensed. None of these require anything
+beyond what's already provided: every bundled package, with its exact
+version and declared SPDX license identifier, is listed in MANIFEST.txt
+and THIRD-PARTY-LICENSES.txt, generated from the opam switch and the
+packaged filesystem itself (inside every image and portable archive at
+/opt/tinyrocq/, and alongside each portable archive in dist/). Neither
+file is hand-maintained, so it reflects exactly what shipped, not what
+was true when this notice was last edited.
+
+BusyBox (core/sdk scratch images only)
+----------------------------------------
+License: GPL-2.0-only.
+
+The scratch-based `core` and `sdk` images bundle the unmodified
+`busybox:musl` binary (pinned by digest in Dockerfile's
+`ARG BUSYBOX_DIGEST`) to provide /bin/sh and basic coreutils where
+nothing else exists. Distributing a GPLv2 binary carries an obligation
+to make the corresponding source available. TinyRocq does not modify
+BusyBox in any way; the matching source for the exact version pulled is
+published upstream by the BusyBox project itself:
+
+    https://busybox.net/downloads/
+    https://git.busybox.net/busybox/
+
+To identify the exact version inside a given image:
+
+    docker run --rm --entrypoint /bin/busybox tinyrocq:8.20.1-sdk | head -1
+
+glibc (core/sdk scratch images only)
+----------------------------------------
+License: LGPL-2.1-or-later (with the GCC Runtime Library Exception
+where applicable).
+
+The scratch images bundle `libc.so.6`, `libm.so.6`, and the dynamic
+loader, copied unmodified from the `coqorg/coq` base image's own Debian
+userspace (itself pinned by digest). Dynamically linking against glibc
+does not require source distribution; the notice above records what's
+bundled and where it came from.

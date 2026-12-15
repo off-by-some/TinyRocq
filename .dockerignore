@@ -2,5 +2,6 @@
 !Dockerfile
 !scripts/package-stage.sh
 !scripts/portable-launcher.sh
+!scripts/generate-package-table.sh
 !LICENSE
 !NOTICE

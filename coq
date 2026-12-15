@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Quick ad hoc `coqc` via Docker, using whichever TinyRocq image `./build`
+# Quick ad hoc `coqc` via Docker, using whichever tinyrocq image `./build`
 # has already produced (default: tinyrocq:latest, the SDK scratch image).
 # Override with COQ_DOCKER_IMAGE=tinyrocq:8.20.1-core (or any other tag)
 # for a different profile/runtime.

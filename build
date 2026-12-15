@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# TinyRocq build orchestrator.
+# tinyrocq build orchestrator.
 #
 #   ./build                              # all four runtime images
 #   ./build --profile core               # core scratch + core-debian
@@ -11,12 +11,25 @@
 #   ./build --portable                   # both portable tar.zst archives
 #   ./build --portable --profile core    # core portable archive only
 #   ./build --all --jobs 16              # every image + both archives
+#   ./build --package-jobs 2              # at most two concurrent package builds
+#   ./build --refresh-opam                # refresh the cached opam repositories
 #
 # Every image is built via `docker buildx build --target <stage>`, each
 # stage defined in ./Dockerfile. Building more than one target in a run
 # never repeats the expensive opam/packaging work: packaged-core and
 # packaged-sdk are each built once and reused (Docker's own layer cache)
 # by every runtime image and portable archive that depends on them.
+#
+# Whenever the sdk profile is built, README.md's "SDK libraries" table is
+# regenerated from the sdk switch itself (scripts/generate-package-table.sh
+# against tinyrocq:builder), so it can never drift from what's actually
+# installed. A complete, unrestricted `--all` additionally regenerates
+# docs/metrics.{json,md,html}, both chart SVGs, and every hardcoded size/
+# ratio/package-count number in README.md (scripts/generate-docs.sh).
+#
+# This script never looks at git state - it only compiles, packages, and
+# documents whatever is currently on disk. Tying a build to a specific
+# commit (for release tagging) is scripts/deploy's job, not this one's.
 
 set -Eeuo pipefail
 
@@ -27,15 +40,31 @@ readonly arch="x86_64"
 profile=""
 runtime=""
 jobs=""
+package_jobs=3
 compression_level=19
+refresh_opam=false
 do_portable=false
 do_all=false
 
 usage() {
     cat <<'EOF'
 usage: build [--profile core|sdk] [--runtime scratch|debian]
-             [--jobs|-j N] [--compression-level N]
-             [--portable] [--all]
+             [--jobs|-j N] [--package-jobs N] [--compression-level N]
+             [--refresh-opam] [--portable] [--all]
+
+Defaults:
+  --profile           both profiles (core, sdk)
+  --runtime           both runtimes (scratch, debian)
+  --jobs, -j          available CPU threads
+  --package-jobs      3 concurrent packages, capped at the CPU budget
+  --compression-level 19 (valid range: 1-19)
+  --refresh-opam      off; reuse the cached repository snapshot
+  --portable          off; build runtime images instead
+  --all               off; build both images and portable archives when set
+
+--refresh-opam invalidates SDK installation layers and remembers the
+new repository cache key for subsequent builds. It does not pin the
+repository contents for reproducibility.
 EOF
 }
 
@@ -66,10 +95,19 @@ while [[ $# -gt 0 ]]; do
             jobs="$2"
             shift 2
             ;;
+        --package-jobs)
+            [[ "${2:-}" =~ ^[1-9][0-9]*$ ]] || { printf 'build: --package-jobs needs a positive integer\n' >&2; exit 64; }
+            package_jobs="$2"
+            shift 2
+            ;;
         --compression-level)
-            [[ "${2:-}" =~ ^[0-9]+$ ]] || { printf 'build: --compression-level needs a non-negative integer\n' >&2; exit 64; }
+            [[ "${2:-}" =~ ^([1-9]|1[0-9])$ ]] || { printf 'build: --compression-level must be between 1 and 19\n' >&2; exit 64; }
             compression_level="$2"
             shift 2
+            ;;
+        --refresh-opam)
+            refresh_opam=true
+            shift
             ;;
         --portable)
             do_portable=true
@@ -91,6 +129,11 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+if $refresh_opam && [[ "$profile" == core ]]; then
+    printf 'build: --refresh-opam requires the SDK profile\n' >&2
+    exit 64
+fi
+
 if ! command -v docker >/dev/null 2>&1; then
     printf 'build: Docker is required but was not found in PATH.\n' >&2
     exit 127
@@ -104,7 +147,46 @@ if ! docker buildx version >/dev/null 2>&1; then
     exit 127
 fi
 
-readonly jobs="${jobs:-$(nproc)}"
+# Use the local CPU budget for both builds and archive compression.
+# Keep explicit --jobs overrides; fall back gracefully if nproc is absent.
+if [[ -z "$jobs" ]]; then
+    jobs="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || printf '1')"
+    [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || jobs=1
+fi
+readonly jobs package_jobs compression_level
+
+# Remember refreshes across invocations so a normal build after an explicit
+# refresh continues to use the same BuildKit cache key. This is a cache
+# selector, not an immutable opam repository revision.
+opam_epoch=0
+opam_epoch_file="$script_dir/dist/.opam-update-epoch"
+if [[ -f "$opam_epoch_file" ]]; then
+    opam_epoch="$(<"$opam_epoch_file")"
+    [[ "$opam_epoch" =~ ^(0|[0-9]+-[0-9]+)$ ]] || {
+        printf 'build: invalid opam cache key in %s\n' "$opam_epoch_file" >&2
+        exit 1
+    }
+fi
+if $refresh_opam; then
+    mkdir -p "$script_dir/dist"
+    opam_epoch="$(date +%s)-$$"
+    epoch_tmp="$(mktemp "$opam_epoch_file.XXXXXX")"
+    printf '%s\n' "$opam_epoch" > "$epoch_tmp"
+    mv -f -- "$epoch_tmp" "$opam_epoch_file"
+fi
+readonly opam_epoch
+
+# All targets must use identical build arguments to share the SDK layers.
+# The Dockerfile divides the CPU budget and caps package-level concurrency.
+readonly -a buildx_args=(
+    --builder default
+    --build-arg "COQ_VERSION=${coq_version}"
+    --build-arg "BUILD_JOBS=${jobs}"
+    --build-arg "BUILD_PACKAGE_JOBS=${package_jobs}"
+    --build-arg "OPAM_UPDATE_EPOCH=${opam_epoch}"
+)
+printf 'build: %s CPU threads, up to %s concurrent packages, zstd level %s, opam cache key %s\n' \
+    "$jobs" "$package_jobs" "$compression_level" "$opam_epoch" >&2
 
 profiles=(core sdk)
 [[ -z "$profile" ]] || profiles=("$profile")
@@ -124,10 +206,8 @@ build_target() {
     local target="$1" tag="tinyrocq:${coq_version}-$1"
     printf 'build: building %s -> %s ...\n' "$target" "$tag" >&2
     docker buildx build \
-        --builder default \
+        "${buildx_args[@]}" \
         --target "$target" \
-        --build-arg "COQ_VERSION=${coq_version}" \
-        --build-arg "BUILD_JOBS=${jobs}" \
         --output "type=image,name=${tag},push=false,store=true,compression=zstd,compression-level=${compression_level},force-compression=true,oci-mediatypes=true" \
         "$script_dir"
     docker tag "$tag" "tinyrocq:${target}"
@@ -153,12 +233,20 @@ if $do_images; then
     if [[ " ${profiles[*]} " == *" sdk "* ]]; then
         printf 'build: tagging tinyrocq:builder (internal dev image, not a release tag) ...\n' >&2
         docker buildx build \
-            --builder default \
+            "${buildx_args[@]}" \
             --target builder \
-            --build-arg "COQ_VERSION=${coq_version}" \
-            --build-arg "BUILD_JOBS=${jobs}" \
             --output "type=image,name=tinyrocq:builder,push=false,store=true" \
             "$script_dir"
+
+        printf 'build: regenerating README.md SDK package table ...\n' >&2
+        table="$(docker run --rm -i --entrypoint bash tinyrocq:builder \
+            -s -- --format markdown < "$script_dir/scripts/generate-package-table.sh")"
+        awk -v table="$table" '
+            /<!-- BEGIN SDK PACKAGES -->/ { print; print table; skip = 1; next }
+            /<!-- END SDK PACKAGES -->/   { skip = 0 }
+            !skip
+        ' "$script_dir/README.md" > "$script_dir/README.md.tmp"
+        mv "$script_dir/README.md.tmp" "$script_dir/README.md"
     fi
 
     if $built_sdk_scratch; then
@@ -180,10 +268,8 @@ if $do_portable; then
 
         printf 'build: extracting export-%s ...\n' "$p" >&2
         docker buildx build \
-            --builder default \
+            "${buildx_args[@]}" \
             --target "export-${p}" \
-            --build-arg "COQ_VERSION=${coq_version}" \
-            --build-arg "BUILD_JOBS=${jobs}" \
             --output "type=local,dest=${extract_dir}" \
             "$script_dir"
 
@@ -213,4 +299,15 @@ if $do_portable; then
         printf 'build: wrote %s/%s.tar.zst\n' "$dist_dir" "$bundle_name" >&2
     done
     trap - EXIT
+fi
+
+# generate-docs.sh measures every image and archive `--all` produces, so
+# it only runs automatically after a complete, unrestricted `--all` - a
+# `--profile`/`--runtime`-scoped build wouldn't have built everything it
+# needs to measure.
+if $do_all && [[ -z "$profile" && -z "$runtime" ]]; then
+    printf 'build: regenerating metrics, charts, and README numbers ...\n' >&2
+    "$script_dir/scripts/generate-docs.sh"
+elif $do_all; then
+    printf 'build: skipping metrics/chart regeneration ("--all" was scoped with --profile/--runtime); run scripts/generate-docs.sh after a full ./build --all for up-to-date numbers\n' >&2
 fi

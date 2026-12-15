@@ -8,13 +8,15 @@
 # portable tar.zst archives (tar'd up by the host-side build script after
 # `docker buildx build --output type=local` extracts this stage).
 #
-# Usage: package-stage.sh <profile> <coq_version> <launcher_template>
+# Usage: package-stage.sh <profile> <coq_version> <launcher_template> <table_script>
 #   profile           "core" or "sdk" - used only for labeling, not logic;
 #                      the actual content difference comes entirely from
 #                      which opam switch this script happens to run against.
 #   coq_version        e.g. "8.20.1"
 #   launcher_template  path to portable-launcher.sh (COPYed in alongside
 #                      this script)
+#   table_script       path to generate-package-table.sh (COPYed in
+#                      alongside this script)
 #
 # $BUILD_JOBS (env, default "0" meaning nproc) controls strip parallelism,
 # matching the --jobs/-j option `build` exposes and threads through to the
@@ -25,6 +27,7 @@ set -Eeuo pipefail
 readonly profile="$1"
 readonly coq_version="$2"
 readonly launcher_src="$3"
+readonly table_script="$4"
 
 jobs="${BUILD_JOBS:-0}"
 if [[ "$jobs" == "0" ]]; then
@@ -206,19 +209,14 @@ trim() { local s="$1"; s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]
 declare -A pkg_version
 declare -A pkg_license
 declare -A pkg_synopsis
-declare -A has_rocq
 while IFS=$'\t' read -r name version license synopsis; do
     name="$(trim "$name")"
     pkg_version["$name"]="$(trim "$version")"
     pkg_license["$name"]="$(trim "$license")"
     pkg_synopsis["$name"]="$(trim "$synopsis")"
-    if [[ "$name" == rocq-* ]]; then
-        has_rocq["${name#rocq-}"]=1
-    fi
 done < <(opam exec -- opam list --installed --columns=name,version,license:,synopsis --separator=$'\t' "coq-*" "rocq-*" 2>/dev/null \
     | tail -n +3)
 
-lib_lines=()
 manifest_lines=()
 license_lines=()
 for name in "${!pkg_synopsis[@]}"; do
@@ -231,24 +229,12 @@ for name in "${!pkg_synopsis[@]}"; do
     # profile has nothing else, and an empty manifest wouldn't be one).
     manifest_lines+=("${name}	${pkg_version[$name]}")
     license_lines+=("${name}	${pkg_version[$name]}	${pkg_license[$name]:-unknown}")
-
-    case "$name" in
-        # The README's prose list is about *libraries*, so leave the
-        # compiler/stdlib itself out of it.
-        coq-core | coq-stdlib) continue ;;
-    esac
-    if [[ "$name" == coq-* && -n "${has_rocq[${name#coq-}]:-}" ]]; then
-        # The Coq -> Rocq rename left this as a thin "Compatibility
-        # package" stub; list the real rocq-* package instead.
-        continue
-    fi
-    lib_lines+=("- ${name} ${pkg_version[$name]} - ${pkg_synopsis[$name]}")
 done
-if [[ "${#lib_lines[@]}" -gt 0 ]]; then
-    readonly lib_list="$(printf '%s\n' "${lib_lines[@]}" | sort)"
-else
-    readonly lib_list="(none - this is the core profile: just upstream Coq and its standard library)"
-fi
+
+# README.txt's library list comes from the same script that generates
+# README.md's table (generate-package-table.sh), so the two never drift
+# apart - this is just its text-format output.
+readonly lib_list="$(bash "$table_script" --format text)"
 
 # The coq-*/rocq-* query above only covers the Coq libraries themselves -
 # it misses every non-coq-prefixed OCaml-ecosystem package those depend
@@ -280,7 +266,7 @@ printf '%s\n' "${manifest_lines[@]}" | sort -u > "$stage/MANIFEST.txt"
 } > "$stage/THIRD-PARTY-LICENSES.txt"
 
 cat > "$stage/README.txt" <<EOF
-TinyRocq ${coq_version} (${profile})
+tinyrocq ${coq_version} (${profile})
 ======================================
 
 Self-contained: no Docker, opam, sudo, installation step, or network

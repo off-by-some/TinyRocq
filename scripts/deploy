@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 #
-# Pushes every TinyRocq release image to a container registry.
+# Builds (or resolves, via Docker's own layer cache) the tinyrocq images
+# from the current commit, then tags and pushes every release image to
+# a container registry.
 #
 # Optional:
 #   TINYROCQ_REGISTRY             Registry + namespace, e.g.
@@ -18,14 +20,41 @@
 #   scripts/deploy --dry-run
 #
 # Pushes every tag `build` produces for the four release images (both
-# profiles, both runtime foundations) plus their unversioned aliases.
+# profiles, both runtime foundations) plus their unversioned aliases,
+# plus two commit-specific tags - commit-<sha>-core and, last,
+# commit-<sha>-sdk - that exist purely so CI can tell a deployment
+# actually completed: with `set -Eeuo pipefail`, any failed step aborts
+# the script before commit-<sha>-sdk is ever reached, so CI establishing
+# that one tag exists on the registry is enough to establish every push
+# before it (including every distribution tag) also succeeded. No
+# separate marker, database, or manifest format - this is the whole
+# mechanism. The debian variants get no commit tag of their own: they
+# wrap the identical core/sdk packaged filesystem, so core+sdk already
+# cover everything a release-building CI job would need to reconstruct.
 # tinyrocq:builder is never deployed - it is an internal development
-# image, not a release artifact. Requires `build --all` to have been run
-# first, so every tag already exists locally; this script only tags and
-# pushes, it never builds.
+# image, not a release artifact.
+#
+# This script, not `build`, is the only thing in this repo concerned
+# with the current commit - `build` never looks at git state, and
+# doesn't need to: deploy establishes that the images it pushes
+# correspond to HEAD by (re)building them itself, via `build`'s own
+# Docker layer cache (a no-op if nothing has changed since the last
+# build). Invariants this depends on:
+#   - the source doesn't move under us: the working tree must be clean,
+#     and HEAD the same commit, both before and after that build -
+#     otherwise a concurrent edit (or the build's own generated-file
+#     side effects, e.g. README.md's SDK table) could tag images
+#     against a commit they don't actually correspond to.
+#   - write-once: redeploying an already-completed commit must not
+#     silently overwrite its images (checked below before rebuilding
+#     anything).
+#   - commit tags are retained together: any future registry cleanup
+#     must delete commit-<sha>-core and commit-<sha>-sdk as a pair,
+#     never one without the other.
 
 set -Eeuo pipefail
 
+readonly script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 readonly coq_version="8.20.1"
 readonly image_name="${TINYROCQ_IMAGE_NAME:-tinyrocq}"
 
@@ -57,6 +86,10 @@ if ! docker info >/dev/null 2>&1; then
     printf 'deploy: Docker is installed, but its daemon is not available.\n' >&2
     exit 125
 fi
+if ! command -v git >/dev/null 2>&1; then
+    printf 'deploy: git is required but was not found in PATH.\n' >&2
+    exit 127
+fi
 
 if [[ -n "${TINYROCQ_REGISTRY_USERNAME:-}" && -n "${TINYROCQ_REGISTRY_PASSWORD:-}" ]]; then
     registry_host="${registry%%/*}"
@@ -68,8 +101,41 @@ elif [[ -n "${TINYROCQ_REGISTRY_USERNAME:-}" || -n "${TINYROCQ_REGISTRY_PASSWORD
     exit 64
 fi
 
+# Prints HEAD; fails if this isn't a git repo or the tree is dirty, so
+# every caller gets the same "is this commit trustworthy" guarantee.
+checked_head() {
+    if ! git -C "$script_dir" rev-parse HEAD >/dev/null 2>&1; then
+        printf 'deploy: %s is not a git repository - commit-specific tags need a real commit to tag.\n' "$script_dir" >&2
+        exit 1
+    fi
+    if ! git -C "$script_dir" diff --quiet HEAD --; then
+        printf 'deploy: working tree has uncommitted changes relative to HEAD - commit before deploying, so the images pushed always correspond to a real, reproducible commit.\n' >&2
+        exit 1
+    fi
+    git -C "$script_dir" rev-parse HEAD
+}
+
+git_sha="$(checked_head)"
+
+readonly commit_sdk_tag="${registry}/${image_name}:commit-${git_sha}-sdk"
+if docker manifest inspect "$commit_sdk_tag" >/dev/null 2>&1; then
+    printf 'deploy: %s already exists - commit %s has already been deployed. Commit again (even a trivial change) to redeploy.\n' "$commit_sdk_tag" "$git_sha" >&2
+    exit 1
+fi
+
+printf 'deploy: building images from commit %s (reusing Docker'"'"'s layer cache) ...\n' "$git_sha" >&2
+"$script_dir/build"
+
+git_sha_after_build="$(checked_head)"
+if [[ "$git_sha_after_build" != "$git_sha" ]]; then
+    printf 'deploy: source changed while building (%s -> %s) - re-run deploy.\n' "$git_sha" "$git_sha_after_build" >&2
+    exit 1
+fi
+readonly git_sha
+
 # Every tag `build` creates for a release image: both profiles, both
-# runtime foundations, and the unversioned aliases.
+# runtime foundations, and the unversioned aliases. The build above
+# just ensured every one of these exists and corresponds to $git_sha.
 local_tags=(
     "${image_name}:${coq_version}-core"
     "${image_name}:${coq_version}-sdk"
@@ -83,17 +149,6 @@ local_tags=(
     "${image_name}:latest"
 )
 
-missing=()
-for tag in "${local_tags[@]}"; do
-    docker image inspect "$tag" >/dev/null 2>&1 || missing+=("$tag")
-done
-if [[ "${#missing[@]}" -gt 0 ]]; then
-    printf 'deploy: missing local images - build them first:\n' >&2
-    printf '  %s\n' "${missing[@]}" >&2
-    printf '  ./build --all\n' >&2
-    exit 1
-fi
-
 for tag in "${local_tags[@]}"; do
     remote_tag="${registry}/${tag}"
     if $dry_run; then
@@ -105,8 +160,23 @@ for tag in "${local_tags[@]}"; do
     docker push "$remote_tag"
 done
 
+readonly commit_core_tag="${registry}/${image_name}:commit-${git_sha}-core"
+if $dry_run; then
+    printf 'deploy: (dry run) %s:core -> %s\n' "$image_name" "$commit_core_tag" >&2
+    printf 'deploy: (dry run) %s:sdk -> %s (completion marker)\n' "$image_name" "$commit_sdk_tag" >&2
+else
+    # Publish commit-specific images only after all distribution tags succeed.
+    docker tag "${image_name}:core" "$commit_core_tag"
+    docker push "$commit_core_tag"
+
+    # Deployment completion marker. Must remain the final push:
+    # CI uses its existence to establish that deployment succeeded.
+    docker tag "${image_name}:sdk" "$commit_sdk_tag"
+    docker push "$commit_sdk_tag"
+fi
+
 if $dry_run; then
     printf 'deploy: dry run only, nothing pushed.\n' >&2
 else
-    printf 'deploy: pushed %d images to %s\n' "${#local_tags[@]}" "$registry" >&2
+    printf 'deploy: pushed %d images to %s, tagged as commit %s\n' "$(("${#local_tags[@]}" + 2))" "$registry" "$git_sha" >&2
 fi

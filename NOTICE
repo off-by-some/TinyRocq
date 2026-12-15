@@ -1,7 +1,7 @@
-TinyRocq third-party notices
+tinyrocq third-party notices
 =============================
 
-TinyRocq's own code (Dockerfile, build scripts, launcher, docs, tests) is
+tinyrocq's own code (Dockerfile, build scripts, launcher, docs, tests) is
 MIT-licensed - see LICENSE. The images and portable archives it produces
 also contain unmodified third-party software, under its own licenses:
 
@@ -29,7 +29,7 @@ The scratch-based `core` and `sdk` images bundle the unmodified
 `busybox:musl` binary (pinned by digest in Dockerfile's
 `ARG BUSYBOX_DIGEST`) to provide /bin/sh and basic coreutils where
 nothing else exists. Distributing a GPLv2 binary carries an obligation
-to make the corresponding source available. TinyRocq does not modify
+to make the corresponding source available. tinyrocq does not modify
 BusyBox in any way; the matching source for the exact version pulled is
 published upstream by the BusyBox project itself:
 

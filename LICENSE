@@ -22,7 +22,7 @@ SOFTWARE.
 
 ---
 
-This license applies to TinyRocq's own files only: the Dockerfile, the
+This license applies to tinyrocq's own files only: the Dockerfile, the
 build/packaging scripts, the portable launcher, and the documentation
 and tests in this repository. It does not apply to Coq, the opam
 libraries bundled alongside it, or any other third-party component

@@ -1,23 +1,23 @@
 {
-  "generated_at": "2026-12-14T03:27:58Z",
+  "generated_at": "2026-12-15T01:11:31Z",
   "coq_version": "8.20.1",
   "images": {
     "coqorg_coq":       {"name": "coqorg/coq:8.20.1",   "bytes": 6340129197},
     "debian_slim":      {"name": "debian:bookworm-slim",         "bytes": 113552730},
     "busybox_musl":     {"name": "busybox:musl",                 "bytes": 2525700},
-    "tinyrocq_core":        {"name": "tinyrocq:core",             "bytes": 927705786},
-    "tinyrocq_sdk":         {"name": "tinyrocq:sdk",              "bytes": 1549865519},
-    "tinyrocq_core_debian": {"name": "tinyrocq:core-debian",      "bytes": 1027748507},
-    "tinyrocq_sdk_debian":  {"name": "tinyrocq:sdk-debian",       "bytes": 1925070393},
-    "tinyrocq_builder":     {"name": "tinyrocq:builder",          "bytes": 8172065778}
+    "tinyrocq_core":        {"name": "tinyrocq:core",             "bytes": 927700862},
+    "tinyrocq_sdk":         {"name": "tinyrocq:sdk",              "bytes": 1560049784},
+    "tinyrocq_core_debian": {"name": "tinyrocq:core-debian",      "bytes": 1027730409},
+    "tinyrocq_sdk_debian":  {"name": "tinyrocq:sdk-debian",       "bytes": 1935239518},
+    "tinyrocq_builder":     {"name": "tinyrocq:builder",          "bytes": 8162597708}
   },
   "installed_size_bytes": {
-    "raw_opam_switch": {"core": 2744425413, "sdk": 3444226778},
-    "trimmed":         {"core": 701868105,    "sdk": 1160892671}
+    "raw_opam_switch": {"core": 2744425413, "sdk": 3468038357},
+    "trimmed":         {"core": 701873359,    "sdk": 1164376292}
   },
   "portable_archive": {
-    "core": {"bytes": 153643881, "sha256": "a70e96bafd3abf152599b7719412f9122da58277874f3cd6de7542378c77b4b6"},
-    "sdk":  {"bytes": 289369511,  "sha256": "c18b4a20360dddb13f8c4eb4c741c3bf757755cdd38a1bebb356f8a06ca34afc"}
+    "core": {"bytes": 153644766, "sha256": "a6cbe588e2673d2aebf3dfcbb5735179832a23b332f0725faab679158557b034"},
+    "sdk":  {"bytes": 294884292,  "sha256": "4d59a16990f5cd963aa481a5eb955fe5d6cca7b340e52d7855ad0aec76f299fd"}
   },
   "opam_package_count": {"core": 27, "sdk": 82}
 }

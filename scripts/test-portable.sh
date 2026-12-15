@@ -144,6 +144,7 @@ if $sdk; then
         mathcomp_algebra_tactics mathcomp_zify mathcomp_multinomials mathcomp_word \
         coquelicot flocq equations stdpp extlib \
         bignums hierarchy_builder simple_io elpi aac_tactics itauto hammer interval \
+        infotheo relation_algebra \
     ; do
         run "library: $lib" "lib_$lib.v"
     done
